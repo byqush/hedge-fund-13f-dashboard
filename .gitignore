@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.vercel/
+.DS_Store
+*.log
+# Price history is cached between Action runs with actions/cache, not committed.
+data-cache/prices.json
+*.tsbuildinfo

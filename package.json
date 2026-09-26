@@ -1,0 +1,31 @@
+{
+  "name": "hedge-fund-13f-dashboard",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "13F hedge fund tracker: holdings, consensus buys, clone-portfolio performance vs S&P 500 / Nasdaq-100, and ETF rankings.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "pipeline": "node pipeline/run.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.15.4"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "fast-xml-parser": "^4.5.7",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.9"
+  }
+}

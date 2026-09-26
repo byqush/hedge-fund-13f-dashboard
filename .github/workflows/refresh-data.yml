@@ -1,0 +1,77 @@
+name: Refresh 13F data
+
+on:
+  schedule:
+    - cron: '17 13 * * 1-5' # weekdays ~06:17 Pacific; new 13Fs cluster ~45 days after quarter end
+  workflow_dispatch: # the site's "Pull latest filings" button triggers this
+  push:
+    branches: [main]
+    paths: ['config/**', 'pipeline/**']
+
+permissions:
+  contents: write # commit refreshed data
+  actions: write # kick off the Pages deploy afterwards
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Restore price cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data-cache/prices.json
+          key: prices-${{ github.run_id }}
+          restore-keys: prices-
+
+      - name: Run pipeline
+        env:
+          # Optional but recommended: repo variable like "Your Name you@example.com" (SEC asks bots to identify themselves)
+          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+          # Optional: free key from openfigi.com makes the first run ~10x faster
+          OPENFIGI_API_KEY: ${{ secrets.OPENFIGI_API_KEY }}
+        run: npm run pipeline
+
+      - name: Save price cache
+        if: always() && hashFiles('data-cache/prices.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data-cache/prices.json
+          key: prices-${{ github.run_id }}
+
+      - name: Commit data
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data data-cache/filings data-cache/cusip-map.json
+          if git diff --cached --quiet; then
+            echo "No data changes."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "data: 13F snapshot $(date -u +%Y-%m-%d)"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Pushes made with GITHUB_TOKEN don't trigger other workflows, so start the Pages deploy explicitly.
+      # (Vercel redeploys on its own from the push.)
+      - name: Trigger GitHub Pages deploy
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-pages.yml --ref main || echo "Pages deploy not triggered"
