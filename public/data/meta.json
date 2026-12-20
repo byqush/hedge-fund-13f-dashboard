@@ -1,0 +1,17 @@
+{
+  "generatedAt": "2026-12-20T04:11:07.071Z",
+  "latestPeriod": "2026-09-30",
+  "repo": "byqush/hedge-fund-13f-dashboard",
+  "counts": {
+    "funds": 39,
+    "securities": 1389,
+    "etfs": 93,
+    "cusipsMapped": 1913
+  },
+  "params": {
+    "cloneTopN": 25,
+    "displayN": 200
+  },
+  "noData": [],
+  "warnings": []
+}
