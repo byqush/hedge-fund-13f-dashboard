@@ -3,9 +3,12 @@ import { XMLParser } from 'fast-xml-parser';
 import { request, createPacer } from './http.mjs';
 import { pad10, median, num } from './util.mjs';
 
+// SEC's firewall answers HTTP 403 ("Undeclared Automated Tool") to any User-Agent containing "github",
+// so the default names the repo without github.com or a GitHub noreply address.
 const SEC_UA =
   process.env.SEC_USER_AGENT ||
-  `hedge-fund-13f-dashboard ${process.env.GITHUB_REPOSITORY ? `(github.com/${process.env.GITHUB_REPOSITORY}) ` : ''}sec-bot@users.noreply.github.com`;
+  `hedge-fund-13f-dashboard${process.env.GITHUB_REPOSITORY ? ` (${process.env.GITHUB_REPOSITORY})` : ''}`;
+if (/github/i.test(SEC_UA)) console.warn('WARN SEC_USER_AGENT contains "github"; SEC rejects such requests with HTTP 403.');
 
 // SEC fair-access policy: max 10 requests/second. Stay under it.
 const pace = createPacer(130);
