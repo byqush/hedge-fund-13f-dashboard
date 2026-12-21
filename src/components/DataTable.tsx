@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, startTransition, useMemo, useState, type ReactNode } from 'react';
 
 export interface Col<T> {
   key: string;
@@ -20,6 +20,8 @@ interface Props<T> {
   limit?: number;
   /** With `limit`: reveal rows `step` at a time instead of all at once (for very long lists). */
   step?: number;
+  /** Rows already come in the initial sort order: skip sorting them until another order is picked. */
+  presorted?: boolean;
   onRowClick?: (row: T) => void;
   empty?: ReactNode;
   caption?: string;
@@ -46,7 +48,7 @@ function RowBase<T>({ r, i, cols, onRowClick }: RowProps<T>) {
 /** A row re-renders only when its data, position, columns or click handler change ("Show more" on long lists). */
 const Row = memo(RowBase) as typeof RowBase;
 
-export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'desc', limit, step, onRowClick, empty, caption }: Props<T>) {
+export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'desc', limit, step, presorted, onRowClick, empty, caption }: Props<T>) {
   const [sortKey, setSortKey] = useState(initialSort);
   const [dir, setDir] = useState<'asc' | 'desc'>(initialDir);
   const [showAll, setShowAll] = useState(false);
@@ -54,7 +56,7 @@ export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'de
 
   const sorted = useMemo(() => {
     const col = cols.find((c) => c.key === sortKey);
-    if (!col?.sort) return rows;
+    if (!col?.sort || (presorted && sortKey === initialSort && dir === initialDir)) return rows;
     const get = col.sort;
     const mul = dir === 'asc' ? 1 : -1;
     return [...rows].sort((a, b) => {
@@ -67,19 +69,24 @@ export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'de
       if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb) * mul;
       return ((va as number) - (vb as number)) * mul;
     });
-  }, [rows, cols, sortKey, dir]);
+  }, [rows, cols, sortKey, dir, presorted, initialSort, initialDir]);
 
   const visible = limit && step ? sorted.slice(0, shown) : limit && !showAll ? sorted.slice(0, limit) : sorted;
 
+  // Sorting and paging re-render many rows: as transitions, React renders them in small slices.
   const onSort = (c: Col<T>) => {
     if (!c.sort) return;
-    if (c.key === sortKey) setDir(dir === 'asc' ? 'desc' : 'asc');
-    else {
-      setSortKey(c.key);
-      const sample = rows.map(c.sort).find((v) => v !== null && v !== undefined);
-      setDir(typeof sample === 'string' ? 'asc' : 'desc');
-    }
+    const get = c.sort;
+    startTransition(() => {
+      if (c.key === sortKey) setDir(dir === 'asc' ? 'desc' : 'asc');
+      else {
+        setSortKey(c.key);
+        const sample = rows.map(get).find((v) => v !== null && v !== undefined);
+        setDir(typeof sample === 'string' ? 'asc' : 'desc');
+      }
+    });
   };
+  const page = (n: number) => startTransition(() => setShown(n));
 
   if (!rows.length) return <div className="muted" style={{ padding: '12px 0' }}>{empty ?? 'Nothing to show.'}</div>;
 
@@ -118,12 +125,12 @@ export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'de
             Showing {visible.length.toLocaleString()} of {rows.length.toLocaleString()}
           </span>
           {visible.length < rows.length ? (
-            <button type="button" className="btn btn-sm" onClick={() => setShown(shown + step)}>
+            <button type="button" className="btn btn-sm" onClick={() => page(shown + step)}>
               Show {Math.min(step, rows.length - visible.length).toLocaleString()} more
             </button>
           ) : null}
           {shown > limit ? (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShown(limit)}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => page(limit)}>
               Show fewer
             </button>
           ) : null}
