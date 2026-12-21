@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Data pipeline: SEC 13F filings -> holdings, changes, consensus, clone-portfolio performance; ETF rankings.
+// Data pipeline: SEC 13F filings -> holdings, changes, consensus, clone-portfolio performance; ETF rankings;
+// the list of every US-listed ETF.
 // Usage: node pipeline/run.mjs [--funds=id,id] [--skip-prices] [--offline]
 import { readdir, rm } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
@@ -9,6 +10,7 @@ import { mapCusips } from './lib/cusip.mjs';
 import { refreshPrices, priceLookup } from './lib/prices.mjs';
 import { nasdaqScreener, secTickerList, secSharesOutstanding, tradingViewSymbol } from './lib/market.mjs';
 import { simulate, metrics } from './lib/backtest.mjs';
+import { fetchAllEtfs } from './lib/etfs.mjs';
 import { diffSnapshots, fullFilingDiff, fundRebalances, strategyRebalances, DISPLAY_N, CLONE_TOP_N, CONSENSUS_CATEGORIES } from './lib/analytics.mjs';
 import { readJson, writeJson, quarterEnd, quartersBetween, monthOf, addMonths, monthRange, todayISO, canonTicker, round, log } from './lib/util.mjs';
 
@@ -398,6 +400,20 @@ async function main() {
     fullOut.push([fs.cfg.id, { ...head, summary, sectors, rows: rows.filter((r) => !isOption(r)) }, { period: head.period, prevPeriod: head.prevPeriod, sectors, rows: rows.filter(isOption) }]);
   }
 
+  // 9c) Every US-listed ETF and ETN for the "All ETFs" tab: three bulk requests to Nasdaq. If they fail, or prices
+  //     don't come back, the last list stays as it is.
+  let allEtfs = null;
+  if (!OFFLINE) {
+    try {
+      const list = await fetchAllEtfs();
+      const prev = await readJson(join(OUT, 'all-etfs.json'));
+      if (list.rows.some((r) => r[7] !== null) || !prev?.rows?.some((r) => r[7] !== null)) allEtfs = list;
+      else warn('All ETFs: Nasdaq prices unavailable, kept the previous list');
+    } catch (err) {
+      warn(`All ETFs list not updated (${err.message})`);
+    }
+  }
+
   // 10) Write
   await rm(join(OUT, 'funds'), { recursive: true, force: true });
   await writeJson(join(OUT, 'funds.json'), fundOut);
@@ -412,6 +428,7 @@ async function main() {
   await writeJson(join(OUT, 'securities.json'), securities);
   await writeJson(join(OUT, 'consensus.json'), { period: latestPeriod, funds: fundIndex, stocks: [...stocks.values()] });
   await writeJson(join(OUT, 'etfs.json'), { axis: etfAxis, rows: etfRows, series: etfSeries });
+  if (allEtfs) await writeJson(join(OUT, 'all-etfs.json'), allEtfs);
   await writeJson(
     join(OUT, 'meta.json'),
     {
