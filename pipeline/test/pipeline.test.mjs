@@ -138,6 +138,16 @@ describe('changes', () => {
     expect(d.sold.map((s) => s.c)).toEqual(['C']);
     expect(d.turnover).toBeCloseTo(5 / 12, 5); // (|.5-1/3| + |.25-1/3| + 1/3 + .25) / 2
   });
+  it('counts new positions beyond the displayed top holdings', () => {
+    const pos = (id, v) => [id, id, '', v, 1];
+    const prior = { positions: Array.from({ length: 20 }, (_, i) => pos(`P${i}`, 1000 - i)) };
+    const latest = { positions: [...prior.positions, ...Array.from({ length: 230 }, (_, i) => pos(`N${i}`, 900 - i))] };
+    const d = diffSnapshots(latest, prior, () => null);
+    expect(d.holdings).toHaveLength(200);
+    expect(d.newCount).toBe(230);
+    expect(d.soldCount).toBe(0);
+    expect(diffSnapshots(latest, null, () => null).newCount).toBe(0);
+  });
   it('compares every line of two filings, options and principal included', () => {
     const prior = {
       positions: [['A', 'A INC', 'COM', 100, 100], ['B', 'B INC', 'COM', 100, 100], ['C', 'C INC', 'COM', 50, 10], ['E', 'E INC', 'COM', 10, 10]],
