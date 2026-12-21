@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Consensus, Etfs, FundDetail, FundSummary, Meta, Performance, Security } from './types';
+import type { AllEtfs, Consensus, Etfs, FundDetail, FundSummary, Meta, Performance, Security } from './types';
 
 const cache = new Map<string, Promise<unknown>>();
 
@@ -53,6 +53,8 @@ export const usePerformance = () => useJson<Performance>('performance.json');
 export const useSecurities = () => useJson<Record<string, Security>>('securities.json');
 export const useConsensus = () => useJson<Consensus>('consensus.json');
 export const useEtfs = () => useJson<Etfs>('etfs.json');
+/** Every US-listed ETF (~0.5 MB): loaded only by the All ETFs tab, and by the stock panel for tickers it doesn't know. */
+export const useAllEtfs = (load = true) => useJson<AllEtfs>(load ? 'all-etfs.json' : null);
 export const useFundDetail = (id: string | null) => useJson<FundDetail>(id ? `funds/${id}.json` : null);
 
 /** Re-read meta.json bypassing the in-memory cache (used after a refresh run). */

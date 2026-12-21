@@ -183,3 +183,22 @@ export interface Etfs {
   rows: EtfRow[];
   series: Record<string, (number | null)[]>;
 }
+
+/**
+ * One fund in public/data/all-etfs.json: [ticker, name, exchange, issuer, asset class, leverage factor, flags, price,
+ * day change, 1-year price change]. exchange / issuer / asset class index the lookup arrays (null = not known);
+ * factor is null when the fund isn't leveraged or its name doesn't state the factor. See ETF_FLAG for flags.
+ */
+export type AllEtfRow = [string, string, number | null, number | null, number, number | null, number, number | null, number | null, number | null];
+
+/** public/data/all-etfs.json: every US-listed ETF and ETN (Nasdaq Trader symbol directory + Nasdaq ETF screener). */
+export interface AllEtfs {
+  generatedAt: string;
+  /** Trading day the prices are from (YYYY-MM-DD). */
+  asOf: string | null;
+  sources: string[];
+  exchanges: { name: string; tv: string | null }[];
+  issuers: string[];
+  classes: string[];
+  rows: AllEtfRow[];
+}
