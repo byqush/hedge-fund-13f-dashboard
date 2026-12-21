@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { parseInfoTable, snapshotsByPeriod, amendmentTypeFromPrimaryDoc } from '../lib/sec.mjs';
 import { simulate, metrics } from '../lib/backtest.mjs';
 import { parseYahooChart, parseStooqCsv } from '../lib/prices.mjs';
-import { diffSnapshots, fundRebalances } from '../lib/analytics.mjs';
+import { diffSnapshots, fullFilingDiff, fundRebalances } from '../lib/analytics.mjs';
 import { normName } from '../lib/cusip.mjs';
 import { quarterEnd, canonTicker, monthRange } from '../lib/util.mjs';
 
@@ -29,6 +29,28 @@ describe('parseInfoTable', () => {
     expect(out.puts).toBe(700);
     expect(out.prn).toBe(900);
     expect(out.totalValue).toBe(6100);
+    expect(out.other).toEqual([
+      ['12345AB12', 'SOME CO NOTE', 'COM', 900, 1000, 'PRN'],
+      ['78462F103', 'SPDR S&P 500', 'COM', 700, 2, 'P'],
+    ]);
+  });
+
+  it('keeps option lines per CUSIP and kind', () => {
+    const out = parseInfoTable(
+      xml('', [
+        row('', { name: 'APPLE INC', cusip: '037833100', value: 300, shares: 100, putCall: 'Call' }),
+        row('', { name: 'APPLE INC', cusip: '037833100', value: 200, shares: 50, putCall: 'CALL' }),
+        row('', { name: 'APPLE INC', cusip: '037833100', value: 100, shares: 30, putCall: 'Put' }),
+        row('', { name: 'APPLE INC', cusip: '037833100', value: 1000, shares: 400 }),
+      ]),
+      { filed: '2026-11-12' },
+    );
+    expect(out.positions).toEqual([['037833100', 'APPLE INC', 'COM', 1000, 400]]);
+    expect(out.other).toEqual([
+      ['037833100', 'APPLE INC', 'COM', 500, 150, 'C'],
+      ['037833100', 'APPLE INC', 'COM', 100, 30, 'P'],
+    ]);
+    expect(out.calls).toBe(500);
   });
 
   it('converts pre-2023 filings from $ thousands', () => {
@@ -52,6 +74,15 @@ describe('snapshotsByPeriod', () => {
     const restate = { ...add, accession: 'c', filed: '2026-09-10', amendmentType: 'RESTATEMENT', positions: [['C', 'C', 'COM', 50, 1]] };
     [s] = snapshotsByPeriod([base, add, restate]);
     expect(s.positions.map((p) => p[0])).toEqual(['C']);
+  });
+  it('carries option lines and merges them from NEW HOLDINGS amendments', () => {
+    const withOpts = { ...base, calls: 10, other: [['A', 'A', 'COM', 10, 5, 'C']] };
+    const add = { ...base, form: '13F-HR/A', filed: '2026-09-01', accession: 'b', amendmentType: 'NEW HOLDINGS', calls: 4, positions: [], other: [['A', 'A', 'COM', 4, 2, 'C'], ['B', 'B', 'COM', 7, 1, 'P']] };
+    const [s] = snapshotsByPeriod([withOpts, add]);
+    expect(s.other).toEqual([['A', 'A', 'COM', 14, 7, 'C'], ['B', 'B', 'COM', 7, 1, 'P']]);
+    expect(s.calls).toBe(14);
+    const [plain] = snapshotsByPeriod([base]);
+    expect(plain.other).toBeUndefined();
   });
   it('reads amendment type from primary_doc', () => {
     expect(amendmentTypeFromPrimaryDoc('<ns:amendmentInfo><ns:amendmentType>NEW HOLDINGS</ns:amendmentType>')).toBe('NEW HOLDINGS');
@@ -106,6 +137,30 @@ describe('changes', () => {
     expect(d.holdings.map((h) => h.chg)).toEqual(['A', 'T', 'N']);
     expect(d.sold.map((s) => s.c)).toEqual(['C']);
     expect(d.turnover).toBeCloseTo(5 / 12, 5); // (|.5-1/3| + |.25-1/3| + 1/3 + .25) / 2
+  });
+  it('compares every line of two filings, options and principal included', () => {
+    const prior = {
+      positions: [['A', 'A INC', 'COM', 100, 100], ['B', 'B INC', 'COM', 100, 100], ['C', 'C INC', 'COM', 50, 10], ['E', 'E INC', 'COM', 10, 10]],
+      other: [['A', 'A INC', 'COM', 40, 20, 'C'], ['N', 'N NOTE', 'NOTE', 90, 100, 'PRN']],
+    };
+    const latest = {
+      positions: [['A', 'A INC', 'COM', 300, 150], ['B', 'B INC', 'COM', 60, 80], ['D', 'D INC', 'COM', 20, 4], ['E', 'E INC', 'COM', 11, 10.05]],
+      other: [['A', 'A INC', 'COM', 50, 20, 'P'], ['N', 'N NOTE', 'NOTE', 95, 100, 'PRN']],
+    };
+    const { rows, summary } = fullFilingDiff(latest, prior, (c) => (c === 'A' ? 'AAA' : null));
+    const by = Object.fromEntries(rows.map((r) => [`${r[0]}|${r[1]}`, r]));
+    expect(by['SH|A']).toEqual(['SH', 'A', 'AAA', 'A INC', 'COM', 300, 150, 100, 100, 'A']);
+    expect(by['SH|B'][9]).toBe('T');
+    expect(by['SH|C']).toEqual(['SH', 'C', null, 'C INC', 'COM', 0, 0, 50, 10, 'S']);
+    expect(by['SH|D'][9]).toBe('N');
+    expect(by['SH|E'][9]).toBe('=');
+    expect(by['C|A'][9]).toBe('S'); // the call line is gone…
+    expect(by['P|A'][9]).toBe('N'); // …and a put line appeared: options stay separate from shares
+    expect(by['PRN|N'][9]).toBe('=');
+    expect(rows.map((r) => r[0])).toEqual(['SH', 'SH', 'SH', 'SH', 'SH', 'PRN', 'C', 'P']);
+    expect(summary.SH).toMatchObject({ n: 4, pn: 4, v: 391, pv: 260, N: 1, A: 1, T: 1, '=': 1, S: 1 });
+    expect(summary.C).toMatchObject({ n: 0, pn: 1, S: 1 });
+    expect(fullFilingDiff(latest, null, () => null).rows.every((r) => r[9] === null)).toBe(true);
   });
   it('builds clone weights from reported values', () => {
     const [r] = fundRebalances([{ filed: '2026-08-14', period: '2026-06-30', positions: [['A', '', '', 300, 1], ['B', '', '', 100, 1]] }], (c) => (c === 'A' ? 'AAA' : null));
