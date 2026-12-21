@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 
 export interface Col<T> {
   key: string;
@@ -24,6 +24,27 @@ interface Props<T> {
   empty?: ReactNode;
   caption?: string;
 }
+
+interface RowProps<T> {
+  r: T;
+  i: number;
+  cols: Col<T>[];
+  onRowClick?: (row: T) => void;
+}
+
+function RowBase<T>({ r, i, cols, onRowClick }: RowProps<T>) {
+  return (
+    <tr onClick={onRowClick ? () => onRowClick(r) : undefined} style={onRowClick ? { cursor: 'pointer' } : undefined}>
+      {cols.map((c) => (
+        <td key={c.key} className={`${c.align ?? ''} ${c.className ?? ''}`}>
+          {c.render(r, i)}
+        </td>
+      ))}
+    </tr>
+  );
+}
+/** A row re-renders only when its data, position, columns or click handler change ("Show more" on long lists). */
+const Row = memo(RowBase) as typeof RowBase;
 
 export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'desc', limit, step, onRowClick, empty, caption }: Props<T>) {
   const [sortKey, setSortKey] = useState(initialSort);
@@ -86,13 +107,7 @@ export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'de
           </thead>
           <tbody>
             {visible.map((r, i) => (
-              <tr key={rowKey(r)} onClick={onRowClick ? () => onRowClick(r) : undefined} style={onRowClick ? { cursor: 'pointer' } : undefined}>
-                {cols.map((c) => (
-                  <td key={c.key} className={`${c.align ?? ''} ${c.className ?? ''}`}>
-                    {c.render(r, i)}
-                  </td>
-                ))}
-              </tr>
+              <Row<T> key={rowKey(r)} r={r} i={i} cols={cols} onRowClick={onRowClick} />
             ))}
           </tbody>
         </table>
