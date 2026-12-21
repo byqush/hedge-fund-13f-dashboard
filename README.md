@@ -7,6 +7,7 @@ A static web dashboard that tracks the SEC 13F filings of ~40 well-known hedge f
 - **What they buy** — consensus across funds: most-owned stocks, **new buys in common**, adds, trims and exits, filterable by fund style.
 - **Strategy lab** — compare fund clones and two 13F strategies (*Consensus Top 10*, *Best Ideas*) against the **S&P 500 (SPY)** or **Nasdaq-100 (QQQ)** over 1Y / 3Y / 5Y / max.
 - **ETFs** — ~90 popular ETFs ranked by 1M → 5Y total return, volatility, drawdown; compare up to 6 on a growth chart or a live TradingView chart.
+- **All ETFs** — every US-listed ETF and ETN (~5,900) in one table: search, filter by leverage (leveraged, inverse, single-stock, by factor), asset class, issuer, exchange and ETF/ETN, sort any column, download CSV. From Nasdaq Trader's symbol directory and Nasdaq's ETF screener (price, day and 1-year price change); issuer, asset class and leverage are read from fund names.
 - **Jane Street** — every line of Jane Street's latest 13F against the previous one: new, increased, reduced and sold-out positions with share and value changes, the biggest buys and sells, calls and puts kept apart from shares, with search, sector and size filters, sorting and CSV export.
 - Every ticker is a link: it opens a panel with an embedded **TradingView chart** (solo or vs SPY/QQQ), **market cap**, returns, and which tracked funds hold it.
 - **Pull latest filings** button re-runs the data pipeline and shows progress until the new data is live.
@@ -22,6 +23,7 @@ GitHub Actions (daily on weekdays + on demand)
        ├─ OpenFIGI ─── CUSIP → ticker (cached in data-cache/cusip-map.json)
        ├─ Yahoo Finance (Stooq fallback) ── monthly total-return prices (actions/cache)
        ├─ Nasdaq screener / SEC XBRL ── market caps, sectors
+       ├─ Nasdaq Trader symbol directory + Nasdaq ETF screener ── every US-listed ETF (all-etfs.json)
        └─ writes public/data/*.json  → commit → Vercel / Pages redeploys
 Browser: Vite + React + Recharts, TradingView widgets for live charts
 ```
