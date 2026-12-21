@@ -4,7 +4,7 @@ import { useConsensus, useEtfs, useFunds, useSecurities } from '../lib/data';
 import { money, niceName, pct, price } from '../lib/format';
 import type { HolderTuple } from '../lib/types';
 import { DataTable } from './DataTable';
-import { TradingViewChart, tradingViewUrl } from './TradingViewChart';
+import { TradingViewChart, TradingViewProfile, tradingViewSymbolUrl, tradingViewUrl } from './TradingViewChart';
 import { ChangeBadge, Icon, Ret, Seg, Tile } from './ui';
 
 type Cmp = 'none' | 'SPY' | 'QQQ';
@@ -30,6 +30,7 @@ export function StockDrawer({ ticker, onClose }: { ticker: string; onClose: () =
   const etf = etfs?.rows.find((r) => r.t === ticker);
   const tv = sec?.tv || etf?.tv || ticker;
   const name = niceName(sec?.n || etf?.n || null);
+  const isFund = !!etf || sec?.sec === 'ETFs & Funds';
 
   const holders = useMemo(() => {
     if (!consensus || !funds) return [];
@@ -114,8 +115,30 @@ export function StockDrawer({ ticker, onClose }: { ticker: string; onClose: () =
               </p>
             ) : null}
           </section>
+
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2>{isFund ? `What ${ticker} is` : `What ${ticker} does`}</h2>
+                <p>
+                  {isFund
+                    ? `Fund · ${etf?.cat ?? 'ETFs & Funds'}`
+                    : [sec?.ind && `Industry: ${sec.ind}`, sec?.sec && `Sector: ${sec.sec}`].filter(Boolean).join(' · ') || 'Company profile'}
+                </p>
+              </div>
+            </div>
+            {isFund ? (
+              <p className="ink2" style={{ margin: 0 }}>
+                {name !== '—' ? name : ticker} is a fund that holds a basket of securities, not an operating company, so there's no company profile. Its holdings
+                and strategy are on its{' '}
+                <a href={tradingViewSymbolUrl(tv)} target="_blank" rel="noreferrer">TradingView page</a>.
+              </p>
+            ) : (
+              <TradingViewProfile symbol={tv} />
+            )}
+          </section>
           <p className="note">
-            Charts by TradingView. Market data from Nasdaq, Yahoo Finance and SEC EDGAR; may be delayed. Not investment advice.
+            Charts and company profiles by TradingView. Market data from Nasdaq, Yahoo Finance and SEC EDGAR; may be delayed. Not investment advice.
           </p>
         </div>
       </aside>
