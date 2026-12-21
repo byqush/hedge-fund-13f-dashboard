@@ -39,9 +39,11 @@ export function StockDrawer({ ticker, onClose }: { ticker: string; onClose: () =
   const all = allEtfs.data;
   const listed = known ? null : findEtf(all, ticker);
   const tv = sec?.tv || etf?.tv || (listed && all ? tvSymbolOf(all, listed) : null) || ticker;
-  const name = niceName(sec?.n || etf?.n || listed?.[1] || null);
+  // The list's names are the listing names ("Direxion Daily Semiconductor Bear 3X ETF"); 13F names are abbreviated.
+  const name = niceName(etf?.n || listed?.[1] || sec?.n || null);
   const isFund = !!etf || sec?.sec === 'ETFs & Funds' || !!listed;
-  const listedOnly = !!listed && !sec && !etf;
+  // Show the list's price, day and 1-year figures unless we have total returns for this fund.
+  const listedOnly = !!listed && !etf && !(sec && [sec.ytd, sec.r1y, sec.r3y].some((v) => v !== null && v !== undefined));
   const etn = !!listed && isEtnRow(listed);
   const levText = listed && isGeared(listed) ? `${listed[FACTOR] === null ? '' : `${factorLabel(listed[FACTOR])} `}${leverageKind(listed)!.toLowerCase()}` : null;
   const fundLine =
@@ -79,7 +81,15 @@ export function StockDrawer({ ticker, onClose }: { ticker: string; onClose: () =
             <h1 style={{ fontSize: 20 }}>{ticker}</h1>
             <div className="muted small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {name}
-              {sec?.sec ? ` · ${sec.sec}` : etf && !(levText && etf.cat === 'Leveraged') ? ` · ${etf.cat}` : listed && all ? ` · ${all.classes[listed[CLS]]}` : ''}
+              {sec?.sec && sec.sec !== 'ETFs & Funds'
+                ? ` · ${sec.sec}`
+                : etf && !(levText && etf.cat === 'Leveraged')
+                  ? ` · ${etf.cat}`
+                  : listed && all
+                    ? ` · ${all.classes[listed[CLS]]}`
+                    : sec?.sec
+                      ? ` · ${sec.sec}`
+                      : ''}
               {sec?.ind ? ` · ${sec.ind}` : ''}
               {levText ? ` · ${levText}` : ''}
             </div>
