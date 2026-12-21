@@ -13,6 +13,7 @@ import { PerformersView, type RankBy } from './views/PerformersView';
 import { ConsensusView, type ConsensusMode } from './views/ConsensusView';
 import { StrategyLab } from './views/StrategyLab';
 import { EtfView } from './views/EtfView';
+import { AllEtfsView } from './views/AllEtfsView';
 import { FullFilingView } from './views/FullFilingView';
 
 const TABS = [
@@ -22,6 +23,7 @@ const TABS = [
   { key: 'filing', label: 'Jane Street', path: ['filing', 'jane-street'] },
   { key: 'lab', label: 'Strategy lab', path: ['lab'] },
   { key: 'etfs', label: 'ETFs', path: ['etfs'] },
+  { key: 'all-etfs', label: 'All ETFs', path: ['all-etfs'] },
 ];
 
 export default function App() {
@@ -41,6 +43,7 @@ export default function App() {
 
   let body: React.ReactNode;
   if (section === 'etfs') body = <EtfView />;
+  else if (section === 'all-etfs') body = <AllEtfsView />;
   else if (meta.loading || funds.loading) body = <div style={{ marginTop: 24 }} className="stack"><Skeleton h={48} /><Skeleton h={360} /></div>;
   else if (noData || !meta.data || !funds.data) body = <NoData error={meta.error || funds.error} />;
   else {
