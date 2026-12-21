@@ -43,12 +43,6 @@ const factorKey = (r: AllEtfRow) => (isGeared(r) ? (r[FACTOR] === null ? NOT_STA
 /** Leverage column sort: 4x … 1.25x, then inverse −0.5x … −3x; plain funds last. */
 const leverageSort = (r: AllEtfRow) => (isGeared(r) ? r[FACTOR] ?? (isInverse(r) ? -0.01 : 1.01) : null);
 
-function count<K>(rows: AllEtfRow[], key: (r: AllEtfRow) => K) {
-  const m = new Map<K, number>();
-  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + 1);
-  return m;
-}
-
 function downloadCsv(rows: AllEtfRow[], d: AllEtfs) {
   const safe = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s); // keep spreadsheet apps from running text as formulas
   const cell = (x: unknown) => {
@@ -99,7 +93,9 @@ function LeverageBadge({ r }: { r: AllEtfRow }) {
 }
 
 export function AllEtfsView() {
-  const { data: d, error } = useAllEtfs();
+  const { data, error } = useAllEtfs();
+  // ~6,000 rows: the first full render runs as a deferred (interruptible) render, after a quick skeleton.
+  const d = useDeferredValue(data);
   const { openStock } = useApp();
   const [q, setQ] = useState('');
   const [lev, setLev] = useState<Lev>('all');
@@ -109,35 +105,53 @@ export function AllEtfsView() {
   const [ex, setEx] = useState(ALL);
   const [kind, setKind] = useState<Kind>('all');
 
-  const upper = useMemo(() => (d ? d.rows.map((r) => r[NAME].toUpperCase()) : []), [d]);
+  const s = useDeferredValue(q).trim().toUpperCase(); // typing stays smooth while ~6,000 rows re-filter
+  const upper = useMemo(() => (d && s ? d.rows.map((r) => r[NAME].toUpperCase()) : null), [d, !!s]); // eslint-disable-line react-hooks/exhaustive-deps
   const onRow = useCallback((r: AllEtfRow) => openStock(r[T]), [openStock]);
 
+  // Counts for the chips, selects and tiles, in one pass over the list.
   const options = useMemo(() => {
     if (!d) return null;
-    const levCount = Object.fromEntries(LEV.map((l) => [l.key, d.rows.filter(l.test).length])) as Record<Lev, number>;
-    const factors = [...count(d.rows.filter(isGeared), factorKey)].sort((a, b) =>
-      a[0] === NOT_STATED ? 1 : b[0] === NOT_STATED ? -1 : Number(b[0]) - Number(a[0]),
-    );
-    const byClass = count(d.rows, (r) => r[CLS]);
-    const byIssuer = count(d.rows, (r) => r[ISS] ?? UNKNOWN);
-    const byExchange = count(d.rows, (r) => r[EX] ?? UNKNOWN);
-    const issuers = d.issuers.map((name, i) => ({ i, name, n: byIssuer.get(i) ?? 0 })).sort((a, b) => a.name.localeCompare(b.name));
-    const geared = d.rows.filter(isGeared).map((r) => r[FACTOR]).filter((f): f is number => f !== null);
+    const levCount: Record<Lev, number> = { all: 0, leveraged: 0, inverse: 0, single: 0, none: 0 };
+    const byFactor = new Map<string, number>();
+    const byClass = new Map<number, number>();
+    const byIssuer = new Map<number, number>();
+    const byExchange = new Map<number, number>();
+    const bump = <K,>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
+    const levRange: number[] = [];
+    const invRange: number[] = [];
+    let etns = 0;
+    let priced = 0;
+    for (const r of d.rows) {
+      levCount.all++;
+      if (isGeared(r)) {
+        if (isLeveraged(r)) levCount.leveraged++;
+        if (isInverse(r)) levCount.inverse++;
+        if (isSingleStock(r)) levCount.single++;
+        bump(byFactor, factorKey(r));
+        const f = r[FACTOR];
+        if (f !== null) (f > 0 ? levRange : invRange).push(f);
+      } else levCount.none++;
+      bump(byClass, r[CLS]);
+      bump(byIssuer, r[ISS] ?? UNKNOWN);
+      bump(byExchange, r[EX] ?? UNKNOWN);
+      if (isEtnRow(r)) etns++;
+      if (r[PX] !== null) priced++;
+    }
     return {
       levCount,
-      factors,
+      factors: [...byFactor].sort((a, b) => (a[0] === NOT_STATED ? 1 : b[0] === NOT_STATED ? -1 : Number(b[0]) - Number(a[0]))),
       classes: d.classes.map((name, i) => ({ i, name, n: byClass.get(i) ?? 0 })).filter((c) => c.n),
-      issuers,
+      issuers: d.issuers.map((name, i) => ({ i, name, n: byIssuer.get(i) ?? 0 })).sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1)),
       otherIssuers: byIssuer.get(UNKNOWN) ?? 0,
       exchanges: d.exchanges.map((e, i) => ({ i, name: e.name, n: byExchange.get(i) ?? 0 })).filter((e) => e.n),
-      etns: d.rows.filter(isEtnRow).length,
-      levRange: geared.filter((f) => f > 0),
-      invRange: geared.filter((f) => f < 0),
-      priced: d.rows.filter((r) => r[PX] !== null).length,
+      etns,
+      levRange,
+      invRange,
+      priced,
     };
   }, [d]);
 
-  const s = useDeferredValue(q).trim().toUpperCase(); // typing stays smooth while ~6,000 rows re-filter
   const rows = useMemo(() => {
     if (!d) return [];
     const levTest = LEV.find((l) => l.key === lev)!.test;
@@ -149,9 +163,10 @@ export function AllEtfsView() {
         (iss === ALL || (r[ISS] ?? UNKNOWN) === iss) &&
         (ex === ALL || (r[EX] ?? UNKNOWN) === ex) &&
         (kind === 'all' || isEtnRow(r) === (kind === 'etn')) &&
-        (!s || r[T].startsWith(s) || upper[i].includes(s)),
+        (!s || r[T].startsWith(s) || !!upper?.[i].includes(s)),
     );
   }, [d, upper, lev, factor, cls, iss, ex, kind, s]);
+  const tableRows = useDeferredValue(rows); // chips and selects answer at once; the table follows in slices
 
   const cols = useMemo<Col<AllEtfRow>[]>(() => {
     if (!d) return [];
@@ -318,13 +333,14 @@ export function AllEtfsView() {
             </p>
           ) : null}
           <DataTable<AllEtfRow>
-            rows={rows}
+            rows={tableRows}
             cols={cols}
             rowKey={(r) => r[T]}
             initialSort="t"
             initialDir="asc"
-            limit={100}
-            step={200}
+            presorted
+            limit={50}
+            step={100}
             onRowClick={onRow}
             caption="US-listed ETFs"
             empty="No funds match these filters."
