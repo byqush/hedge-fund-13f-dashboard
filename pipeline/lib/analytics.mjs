@@ -46,7 +46,8 @@ export function diffSnapshots(latest, prior, tickerOf) {
         .map(([cusip, name, cls, value, shares]) => ({ c: cusip, t: tickerOf(cusip), n: name, cls, pv: Math.round(value), psh: shares, pw: value / priorEq }))
     : [];
 
-  const newCount = holdings.filter((h) => h.chg === 'N').length;
+  // Count across every position, not just the DISPLAY_N shown, so it matches soldCount.
+  const newCount = prior ? latest.positions.filter((p) => !priorMap.has(p[0])).length : 0;
   // Turnover: half the sum of absolute weight changes between the two filings.
   let turnover = null;
   if (prior) {
