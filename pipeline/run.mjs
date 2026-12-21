@@ -9,7 +9,7 @@ import { mapCusips } from './lib/cusip.mjs';
 import { refreshPrices, priceLookup } from './lib/prices.mjs';
 import { nasdaqScreener, secTickerList, secSharesOutstanding, tradingViewSymbol } from './lib/market.mjs';
 import { simulate, metrics } from './lib/backtest.mjs';
-import { diffSnapshots, fundRebalances, strategyRebalances, DISPLAY_N, CLONE_TOP_N, CONSENSUS_CATEGORIES } from './lib/analytics.mjs';
+import { diffSnapshots, fullFilingDiff, fundRebalances, strategyRebalances, DISPLAY_N, CLONE_TOP_N, CONSENSUS_CATEGORIES } from './lib/analytics.mjs';
 import { readJson, writeJson, quarterEnd, quartersBetween, monthOf, addMonths, monthRange, todayISO, canonTicker, round, log } from './lib/util.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,6 +26,9 @@ const OFFLINE = !!args.offline;
 const QUARTERS_BACK = 23; // ~5.75 years of filings -> 5-year clone performance
 const KEEP_FULL_PERIODS = 2; // latest N periods keep every position (needed for change detection)
 const TRIM_TO = 100;
+// Funds with "fullFiling": true list every line, so their CUSIPs are mapped too: largest first, at most this many
+// new lookups per run (OpenFIGI without a key does ~250 a minute; the rest follow on later runs).
+const FULL_LOOKUP_BUDGET = process.env.OPENFIGI_API_KEY ? 50000 : 4000;
 
 const warnings = [];
 const warn = (msg) => { warnings.push(msg); log(`WARN ${msg}`); };
@@ -47,14 +50,18 @@ async function loadFund(cfg, minPeriod) {
   }
   const { name, rows } = await getFilings(cfg.cik, minPeriod);
   const list = list13F(rows, minPeriod);
+  // Full-filing funds need every line (options and principal amounts too) of their latest periods.
+  const recent = new Set([...new Set(list.map((f) => f.period))].sort().slice(-KEEP_FULL_PERIODS));
   const filings = [];
   let fetched = 0;
   for (const f of list) {
     const path = join(dir, `${f.accession}.json`);
     let cached = await readJson(path);
+    if (cached && cfg.fullFiling && !cached.empty && recent.has(f.period) && (cached.trimmed || !cached.other)) cached = null;
     if (!cached) {
       try {
         const parsed = await fetchFiling(cfg.cik, f);
+        if (parsed && !cfg.fullFiling) delete parsed.other;
         cached = parsed ? { ...parsed, positionCount: parsed.positions.length } : { v: 1, ...f, empty: true };
         await writeJson(path, cached);
         fetched++;
@@ -74,9 +81,13 @@ async function pruneCache(fundStates) {
     const periods = [...new Set(fs.filings.map((f) => f.period))].sort().reverse();
     const keep = new Set(periods.slice(0, KEEP_FULL_PERIODS));
     for (const f of fs.filings) {
-      if (keep.has(f.period) || f.trimmed || f.positions.length <= TRIM_TO) continue;
-      const trimmed = { ...f, positions: f.positions.slice(0, TRIM_TO), trimmed: true };
-      await writeJson(join(CACHE, 'filings', String(fs.cfg.cik), `${f.accession}.json`), trimmed);
+      if (keep.has(f.period)) continue;
+      const cut = !f.trimmed && f.positions.length > TRIM_TO;
+      if (!cut && f.other === undefined) continue;
+      const slim = { ...f };
+      if (cut) { slim.positions = f.positions.slice(0, TRIM_TO); slim.trimmed = true; }
+      delete slim.other; // option and principal lines are only kept for the latest periods
+      await writeJson(join(CACHE, 'filings', String(fs.cfg.cik), `${f.accession}.json`), slim);
     }
   }
 }
@@ -143,6 +154,22 @@ async function main() {
   if (!OFFLINE) {
     const r = await mapCusips([...needed], cusipCache, { nameHints, secTickers });
     log(`CUSIPs: looked up ${r.looked}, mapped ${r.mapped}`);
+    const extra = new Map(); // CUSIP -> largest value, for full-filing funds' lines never looked up before
+    for (const fs of live) {
+      if (!fs.cfg.fullFiling) continue;
+      for (const s of [fs.latest, fs.prior]) {
+        for (const p of [...(s?.positions || []), ...(s?.other || [])]) {
+          if (needed.has(p[0]) || cusipCache[p[0]]) continue;
+          extra.set(p[0], Math.max(extra.get(p[0]) || 0, p[3]));
+          if (!nameHints.has(p[0])) nameHints.set(p[0], p[1]);
+        }
+      }
+    }
+    if (extra.size) {
+      const batch = [...extra].sort((a, b) => b[1] - a[1]).slice(0, FULL_LOOKUP_BUDGET).map(([c]) => c);
+      const r2 = await mapCusips(batch, cusipCache, { nameHints, secTickers });
+      log(`Full-filing CUSIPs: looked up ${r2.looked} of ${extra.size} new, mapped ${r2.mapped}`);
+    }
     await writeJson(join(CACHE, 'cusip-map.json'), cusipCache);
   }
   const tickerOf = (c) => cusipCache[c]?.t || null;
@@ -288,6 +315,7 @@ async function main() {
       perf: perf.stats[key] ? { ...perf.stats[key], coverage: perf.coverage[key] } : null,
       aum: fs.snapshots.map((s) => [s.period, Math.round(s.totalValue)]),
       stale: fs.stale,
+      ...(cfg.fullFiling ? { full: true } : {}),
     });
     detailOut.push([
       cfg.id,
@@ -339,10 +367,47 @@ async function main() {
     if (nav) etfSeries[e.t] = nav;
   }
 
+  // 9b) Full-filing view: every line of the latest 13F against the previous one. Options go in a second file
+  //     that the site loads only when someone opens calls or puts.
+  const fundish = (t, c) => (t && etfSet.has(t)) || /ETP|Mutual Fund|ETF|Closed-End/i.test(cusipCache[c]?.st || '');
+  const fullOut = [];
+  for (const fs of live) {
+    if (!fs.cfg.fullFiling) continue;
+    const { rows, summary } = fullFilingDiff(fs.latest, fs.prior, tickerOf);
+    const sectors = [];
+    const sectorIdx = new Map();
+    for (const r of rows) {
+      const t = r[2];
+      const s = (t && securities[t]?.sec) || (fundish(t, r[1]) ? 'ETFs & Funds' : (t && nasdaq.get(t)?.sec) || null);
+      if (s && !sectorIdx.has(s)) { sectorIdx.set(s, sectors.length); sectors.push(s); }
+      r.push(s ? sectorIdx.get(s) : null);
+    }
+    const isOption = (r) => r[0] === 'C' || r[0] === 'P';
+    const head = {
+      id: fs.cfg.id,
+      name: fs.cfg.name,
+      manager: fs.cfg.manager,
+      cik: fs.cfg.cik,
+      period: fs.latest.period,
+      filed: fs.latest.filed,
+      accession: fs.latest.accession,
+      prevPeriod: fs.prior?.period || null,
+      prevFiled: fs.prior?.filed || null,
+      prevAccession: fs.prior?.accession || null,
+    };
+    fullOut.push([fs.cfg.id, { ...head, summary, sectors, rows: rows.filter((r) => !isOption(r)) }, { period: head.period, prevPeriod: head.prevPeriod, sectors, rows: rows.filter(isOption) }]);
+  }
+
   // 10) Write
   await rm(join(OUT, 'funds'), { recursive: true, force: true });
   await writeJson(join(OUT, 'funds.json'), fundOut);
   for (const [id, d] of detailOut) await writeJson(join(OUT, 'funds', `${id}.json`), d);
+  await rm(join(OUT, 'full'), { recursive: true, force: true });
+  for (const [id, main, options] of fullOut) {
+    await writeJson(join(OUT, 'full', `${id}.json`), main);
+    await writeJson(join(OUT, 'full', `${id}-options.json`), options);
+    log(`Full filing ${id}: ${main.rows.length} share/principal lines, ${options.rows.length} option lines`);
+  }
   await writeJson(join(OUT, 'performance.json'), perf);
   await writeJson(join(OUT, 'securities.json'), securities);
   await writeJson(join(OUT, 'consensus.json'), { period: latestPeriod, funds: fundIndex, stocks: [...stocks.values()] });
