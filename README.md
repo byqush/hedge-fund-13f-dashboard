@@ -7,6 +7,7 @@ A static web dashboard that tracks the SEC 13F filings of ~40 well-known hedge f
 - **What they buy** — consensus across funds: most-owned stocks, **new buys in common**, adds, trims and exits, filterable by fund style.
 - **Strategy lab** — compare fund clones and two 13F strategies (*Consensus Top 10*, *Best Ideas*) against the **S&P 500 (SPY)** or **Nasdaq-100 (QQQ)** over 1Y / 3Y / 5Y / max.
 - **ETFs** — ~90 popular ETFs ranked by 1M → 5Y total return, volatility, drawdown; compare up to 6 on a growth chart or a live TradingView chart.
+- **Jane Street** — every line of Jane Street's latest 13F against the previous one: new, increased, reduced and sold-out positions with share and value changes, the biggest buys and sells, calls and puts kept apart from shares, with search, sector and size filters, sorting and CSV export.
 - Every ticker is a link: it opens a panel with an embedded **TradingView chart** (solo or vs SPY/QQQ), **market cap**, returns, and which tracked funds hold it.
 - **Pull latest filings** button re-runs the data pipeline and shows progress until the new data is live.
 
@@ -58,6 +59,7 @@ npm run build         # production build in dist/
 
 - **Funds**: `config/funds.json` — add `{ "id", "name", "manager", "cik", "category" }`. Find a CIK with [EDGAR company search](https://www.sec.gov/edgar/search/). Categories: `value`, `growth`, `activist`, `macro`, `quant` (quant funds are excluded from consensus by default because they hold thousands of names).
 - **ETFs**: `config/etfs.json` — ticker, name, category, expense ratio.
+- **Line-by-line view**: add `"fullFiling": true` to a fund in `config/funds.json` to also build `public/data/full/<id>.json` (shares and principal amounts) and `<id>-options.json` (calls and puts, loaded only when opened). It shows at `#/filing/<id>` and is linked from the fund's page; Jane Street has its own tab. Tickers for every line are looked up a few thousand per run, biggest first; an `OPENFIGI_API_KEY` does them all in one run.
 - Pushing changes to `config/` or `pipeline/` triggers a data refresh.
 
 ## Methodology and caveats
