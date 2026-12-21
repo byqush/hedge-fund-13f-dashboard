@@ -60,6 +60,52 @@ export function diffSnapshots(latest, prior, tickerOf) {
   return { holdings, sold, newCount, soldCount: prior ? prior.positions.filter((p) => !latestSet.has(p[0])).length : 0, turnover };
 }
 
+export const FULL_KINDS = ['SH', 'PRN', 'C', 'P']; // shares, principal amounts, calls, puts
+
+/**
+ * Every line of a filing compared with the previous filing (the full-filing view).
+ * Shares come from `positions`; calls, puts and principal amounts from `other`.
+ * Row: [kind, cusip, ticker, name, class, value, amount, priorValue, priorAmount, change]
+ * change: N new · A increased · T reduced · = amount within 1% · S sold out (null without a prior filing).
+ */
+export function fullFilingDiff(latest, prior, tickerOf) {
+  const lines = (s) => {
+    const m = new Map();
+    for (const p of s?.positions || []) m.set(`SH|${p[0]}`, ['SH', p]);
+    for (const o of s?.other || []) m.set(`${o[5]}|${o[0]}`, [o[5], o]);
+    return m;
+  };
+  const now = lines(latest);
+  const prev = lines(prior);
+  const rows = [];
+  for (const [key, [kind, p]] of now) {
+    const q = prev.get(key)?.[1];
+    let chg = null;
+    if (prior) {
+      if (!q) chg = 'N';
+      else if (q[4] > 0) {
+        const d = p[4] / q[4] - 1;
+        chg = Math.abs(d) < CHANGE_EPS ? '=' : d > 0 ? 'A' : 'T';
+      } else chg = '=';
+    }
+    rows.push([kind, p[0], tickerOf(p[0]), p[1], p[2], Math.round(p[3]), p[4], q ? Math.round(q[3]) : 0, q ? q[4] : 0, chg]);
+  }
+  if (prior) {
+    for (const [key, [kind, q]] of prev) {
+      if (!now.has(key)) rows.push([kind, q[0], tickerOf(q[0]), q[1], q[2], 0, 0, Math.round(q[3]), q[4], 'S']);
+    }
+  }
+  const order = (k) => FULL_KINDS.indexOf(k);
+  rows.sort((a, b) => order(a[0]) - order(b[0]) || Math.max(b[5], b[7]) - Math.max(a[5], a[7]));
+
+  const summary = Object.fromEntries(FULL_KINDS.map((k) => [k, { n: 0, pn: 0, v: 0, pv: 0, N: 0, A: 0, T: 0, '=': 0, S: 0 }]));
+  for (const [kind, p] of now.values()) { summary[kind].n++; summary[kind].v += p[3]; }
+  for (const [kind, q] of prev.values()) { summary[kind].pn++; summary[kind].pv += q[3]; }
+  for (const r of rows) if (r[9]) summary[r[0]][r[9]]++;
+  for (const s of Object.values(summary)) { s.v = Math.round(s.v); s.pv = Math.round(s.pv); }
+  return { rows, summary };
+}
+
 /** Rebalance schedule for a fund's clone portfolio: top N long positions, weighted by reported value. */
 export function fundRebalances(snapshots, tickerOf, topN = CLONE_TOP_N) {
   return snapshots.map((s) => {

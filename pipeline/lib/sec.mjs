@@ -59,6 +59,8 @@ const text = (v) => (v === undefined || v === null ? '' : typeof v === 'object' 
 /**
  * Parse a 13F information table and aggregate rows by CUSIP.
  * Returns long equity positions (shares, no put/call) sorted by value, plus totals.
+ * `other` keeps the remaining lines (calls, puts and principal amounts) aggregated by CUSIP and kind:
+ * [cusip, name, class, value, amount, kind] with kind 'C' (calls), 'P' (puts) or 'PRN' (principal).
  * Values are normalised to US dollars (filings before 2023-01-03 reported $ thousands).
  */
 export function parseInfoTable(xmlText, { filed }) {
@@ -83,20 +85,30 @@ export function parseInfoTable(xmlText, { filed }) {
   if (mult === 1 && med !== null && med < 0.5) mult = 1000;
 
   const agg = new Map();
+  const otherAgg = new Map();
   let totalValue = 0, calls = 0, puts = 0, prn = 0;
   for (const p of parsed) {
     const v = p.value * mult;
     totalValue += v;
-    if (p.putCall === 'CALL') { calls += v; continue; }
-    if (p.putCall === 'PUT') { puts += v; continue; }
-    if (p.type === 'PRN') { prn += v; continue; }
+    const kind = p.putCall === 'CALL' ? 'C' : p.putCall === 'PUT' ? 'P' : p.type === 'PRN' ? 'PRN' : null;
+    if (kind) {
+      if (kind === 'C') calls += v;
+      else if (kind === 'P') puts += v;
+      else prn += v;
+      const key = `${p.cusip}|${kind}`;
+      const cur = otherAgg.get(key);
+      if (cur) { cur[3] += v; cur[4] += p.shares; }
+      else otherAgg.set(key, [p.cusip, p.name, p.cls, v, p.shares, kind]);
+      continue;
+    }
     const cur = agg.get(p.cusip);
     if (cur) { cur[3] += v; cur[4] += p.shares; }
     else agg.set(p.cusip, [p.cusip, p.name, p.cls, v, p.shares]);
   }
   const positions = [...agg.values()].sort((a, b) => b[3] - a[3]);
+  const other = [...otherAgg.values()].sort((a, b) => b[3] - a[3]);
   const equityValue = positions.reduce((s, p) => s + p[3], 0);
-  return { rows: parsed.length, totalValue, equityValue, calls, puts, prn, positions };
+  return { rows: parsed.length, totalValue, equityValue, calls, puts, prn, positions, other };
 }
 
 export function amendmentTypeFromPrimaryDoc(xmlText) {
@@ -145,7 +157,7 @@ export function snapshotsByPeriod(filings) {
     for (const f of list) {
       const isAmend = f.form === '13F-HR/A';
       if (!isAmend || !snap || f.amendmentType === 'RESTATEMENT') {
-        snap = { period, filed: f.filed, accession: f.accession, totalValue: f.totalValue, equityValue: f.equityValue, calls: f.calls, puts: f.puts, positionCount: f.positionCount ?? f.positions.length, positions: f.positions.map((p) => [...p]), trimmed: !!f.trimmed };
+        snap = { period, filed: f.filed, accession: f.accession, totalValue: f.totalValue, equityValue: f.equityValue, calls: f.calls, puts: f.puts, positionCount: f.positionCount ?? f.positions.length, positions: f.positions.map((p) => [...p]), other: f.other?.map((o) => [...o]), trimmed: !!f.trimmed };
         continue;
       }
       if (f.amendmentType === 'NEW HOLDINGS') {
@@ -157,8 +169,20 @@ export function snapshotsByPeriod(filings) {
           else { const np = [...p]; snap.positions.push(np); byCusip.set(p[0], np); added++; }
         }
         snap.positions.sort((a, b) => b[3] - a[3]);
+        if (f.other?.length) {
+          snap.other ||= [];
+          const byKey = new Map(snap.other.map((o) => [`${o[0]}|${o[5]}`, o]));
+          for (const o of f.other) {
+            const cur = byKey.get(`${o[0]}|${o[5]}`);
+            if (cur) { cur[3] += o[3]; cur[4] += o[4]; }
+            else { const no = [...o]; snap.other.push(no); byKey.set(`${o[0]}|${o[5]}`, no); }
+          }
+          snap.other.sort((a, b) => b[3] - a[3]);
+        }
         snap.totalValue += f.totalValue;
         snap.equityValue += f.equityValue;
+        snap.calls = (snap.calls || 0) + (f.calls || 0);
+        snap.puts = (snap.puts || 0) + (f.puts || 0);
         snap.positionCount = (snap.positionCount || 0) + added;
         snap.amended = f.filed;
       }
