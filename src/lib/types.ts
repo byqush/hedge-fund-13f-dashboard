@@ -50,6 +50,8 @@ export interface FundSummary {
   perf: PerfStats | null;
   aum: [string, number][];
   stale: boolean;
+  /** The fund has a full-filing view (public/data/full/<id>.json). */
+  full?: boolean;
 }
 
 export type ChangeCode = 'N' | 'A' | 'T' | '=' | 'S' | '' | null;
@@ -121,6 +123,50 @@ export interface Consensus {
   period: string;
   funds: string[];
   stocks: { c: string; t: string | null; n: string; h: HolderTuple[] }[];
+}
+
+/** Instrument of a 13F line: shares, principal amount (bonds/notes), calls, puts. */
+export type FullKind = 'SH' | 'PRN' | 'C' | 'P';
+
+/** [kind, cusip, ticker, name, class, value, amount, priorValue, priorAmount, change, sector index] — 0 where not held. */
+export type FullRow = [FullKind, string, string | null, string, string, number, number, number, number, ChangeCode, number | null];
+
+export interface FullKindSummary {
+  /** lines and total value in the latest filing (n, v) and the previous one (pn, pv) */
+  n: number;
+  pn: number;
+  v: number;
+  pv: number;
+  N: number;
+  A: number;
+  T: number;
+  '=': number;
+  S: number;
+}
+
+/** public/data/full/<id>.json: every share and principal line of the latest 13F vs the previous one. */
+export interface FullFiling {
+  id: string;
+  name: string;
+  manager: string;
+  cik: number;
+  period: string;
+  filed: string;
+  accession: string;
+  prevPeriod: string | null;
+  prevFiled: string | null;
+  prevAccession: string | null;
+  summary: Record<FullKind, FullKindSummary>;
+  sectors: string[];
+  rows: FullRow[];
+}
+
+/** public/data/full/<id>-options.json: the call and put lines, loaded on demand. */
+export interface FullFilingOptions {
+  period: string;
+  prevPeriod: string | null;
+  sectors: string[];
+  rows: FullRow[];
 }
 
 export interface EtfRow extends Partial<PerfStats> {
