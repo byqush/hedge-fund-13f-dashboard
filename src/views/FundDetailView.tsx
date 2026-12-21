@@ -78,6 +78,11 @@ export function FundDetailView({ fund }: { fund: FundSummary }) {
             <a href={`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${fund.cik}&type=13F-HR`} target="_blank" rel="noreferrer">CIK {fund.cik}</a>
           </p>
         </div>
+        {fund.full ? (
+          <a className="btn btn-primary" href={`#/filing/${fund.id}`}>
+            Every line of the 13F: buys, sells, options
+          </a>
+        ) : null}
       </div>
 
       <div className="tiles" style={{ marginBottom: 16 }}>
