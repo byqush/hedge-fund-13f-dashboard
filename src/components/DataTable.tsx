@@ -18,15 +18,18 @@ interface Props<T> {
   initialSort?: string;
   initialDir?: 'asc' | 'desc';
   limit?: number;
+  /** With `limit`: reveal rows `step` at a time instead of all at once (for very long lists). */
+  step?: number;
   onRowClick?: (row: T) => void;
   empty?: ReactNode;
   caption?: string;
 }
 
-export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'desc', limit, onRowClick, empty, caption }: Props<T>) {
+export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'desc', limit, step, onRowClick, empty, caption }: Props<T>) {
   const [sortKey, setSortKey] = useState(initialSort);
   const [dir, setDir] = useState<'asc' | 'desc'>(initialDir);
   const [showAll, setShowAll] = useState(false);
+  const [shown, setShown] = useState(limit ?? 0);
 
   const sorted = useMemo(() => {
     const col = cols.find((c) => c.key === sortKey);
@@ -45,7 +48,7 @@ export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'de
     });
   }, [rows, cols, sortKey, dir]);
 
-  const visible = limit && !showAll ? sorted.slice(0, limit) : sorted;
+  const visible = limit && step ? sorted.slice(0, shown) : limit && !showAll ? sorted.slice(0, limit) : sorted;
 
   const onSort = (c: Col<T>) => {
     if (!c.sort) return;
@@ -94,7 +97,23 @@ export function DataTable<T>({ rows, cols, rowKey, initialSort, initialDir = 'de
           </tbody>
         </table>
       </div>
-      {limit && rows.length > limit ? (
+      {limit && step && rows.length > limit ? (
+        <div className="row" style={{ marginTop: 10 }}>
+          <span className="small muted">
+            Showing {visible.length.toLocaleString()} of {rows.length.toLocaleString()}
+          </span>
+          {visible.length < rows.length ? (
+            <button type="button" className="btn btn-sm" onClick={() => setShown(shown + step)}>
+              Show {Math.min(step, rows.length - visible.length).toLocaleString()} more
+            </button>
+          ) : null}
+          {shown > limit ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShown(limit)}>
+              Show fewer
+            </button>
+          ) : null}
+        </div>
+      ) : limit && rows.length > limit ? (
         <div style={{ marginTop: 10 }}>
           <button type="button" className="btn btn-sm" onClick={() => setShowAll(!showAll)}>
             {showAll ? 'Show fewer' : `Show all ${rows.length}`}
