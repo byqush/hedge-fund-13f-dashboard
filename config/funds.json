@@ -1,5 +1,5 @@
 {
-  "_readme": "Tracked 13F filers. Add a fund by appending an entry with its SEC CIK (find it on https://www.sec.gov/edgar/search). category is one of: value, growth, activist, macro, quant. Quant funds hold thousands of names, so they are excluded from consensus views by default.",
+  "_readme": "Tracked 13F filers. Add a fund by appending an entry with its SEC CIK (find it on https://www.sec.gov/edgar/search). category is one of: value, growth, activist, macro, quant. Quant funds hold thousands of names, so they are excluded from consensus views by default. \"fullFiling\": true also builds a line-by-line comparison of the fund's latest 13F with the previous one (options included) for the site's full-filing view.",
   "funds": [
     { "id": "berkshire", "name": "Berkshire Hathaway", "manager": "Greg Abel (Warren Buffett)", "cik": 1067983, "category": "value" },
     { "id": "pershing-square", "name": "Pershing Square", "manager": "Bill Ackman", "cik": 1336528, "category": "activist" },
@@ -39,6 +39,7 @@
     { "id": "bridgewater", "name": "Bridgewater Associates", "manager": "Macro/quant (Dalio's firm)", "cik": 1350694, "category": "quant" },
     { "id": "two-sigma", "name": "Two Sigma", "manager": "Quant", "cik": 1179392, "category": "quant" },
     { "id": "de-shaw", "name": "D. E. Shaw", "manager": "Quant/multi-strat", "cik": 1009207, "category": "quant" },
-    { "id": "aqr", "name": "AQR Capital", "manager": "Cliff Asness", "cik": 1167557, "category": "quant" }
+    { "id": "aqr", "name": "AQR Capital", "manager": "Cliff Asness", "cik": 1167557, "category": "quant" },
+    { "id": "jane-street", "name": "Jane Street", "manager": "Market maker / quant trading", "cik": 1595888, "category": "quant", "fullFiling": true }
   ]
 }
