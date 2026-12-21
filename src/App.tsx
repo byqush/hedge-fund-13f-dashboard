@@ -13,11 +13,13 @@ import { PerformersView, type RankBy } from './views/PerformersView';
 import { ConsensusView, type ConsensusMode } from './views/ConsensusView';
 import { StrategyLab } from './views/StrategyLab';
 import { EtfView } from './views/EtfView';
+import { FullFilingView } from './views/FullFilingView';
 
 const TABS = [
   { key: 'funds', label: 'Popular funds', path: ['funds'] },
   { key: 'top', label: 'Top performers', path: ['top', '3y'] },
   { key: 'consensus', label: 'What they buy', path: ['consensus', 'new'] },
+  { key: 'filing', label: 'Jane Street', path: ['filing', 'jane-street'] },
   { key: 'lab', label: 'Strategy lab', path: ['lab'] },
   { key: 'etfs', label: 'ETFs', path: ['etfs'] },
 ];
@@ -46,6 +48,9 @@ export default function App() {
     if (section === 'fund') {
       const fund = f.find((x) => x.id === route.path[1]);
       body = fund ? <FundDetailView key={fund.id} fund={fund} /> : <NotFound />;
+    } else if (section === 'filing') {
+      const id = route.path[1] || 'jane-street';
+      body = <FullFilingView key={id} id={id} fund={f.find((x) => x.id === id)} />;
     } else if (section === 'top') body = <PerformersView funds={f} by={(['3y', '5y', 'size'].includes(route.path[1]) ? route.path[1] : '3y') as RankBy} />;
     else if (section === 'consensus')
       body = <ConsensusView funds={f} mode={(['owned', 'new', 'adding', 'trimming', 'sold'].includes(route.path[1]) ? route.path[1] : 'new') as ConsensusMode} />;
