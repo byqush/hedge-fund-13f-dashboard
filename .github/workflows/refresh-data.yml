@@ -21,7 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
+      # Start from the newest main, not the commit that triggered the run: a run that waited in the queue would
+      # otherwise miss the previous run's data commit, and its own data commit would conflict when pushed.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
